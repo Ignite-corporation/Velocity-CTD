@@ -341,6 +341,13 @@ public class HandshakeSessionHandler implements MinecraftSessionHandler {
       length = zeroIdx;
     }
 
+    // Minecraft 26.4+ can append query properties to the host ("host?_o=original:port&_id=...").
+    // A '?' can never be part of a hostname, so strip them before the forced host lookup.
+    final int queryIdx = hostname.indexOf('?');
+    if (queryIdx > -1 && queryIdx < length) {
+      length = queryIdx;
+    }
+
     // If we connect through an SRV record, there will be a period at the end (DNS usually elides
     // this ending octet).
     if (length > 0 && hostname.charAt(length - 1) == '.') {

@@ -286,6 +286,7 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
   /** The same, split per registry, to name what differs when a switch has to reconfigure. */
   private volatile Map<String, String> clientRegistryHashes = Map.of();
 
+  private byte @Nullable [] clientModList; // 26.4+, minecraft:mod_list payload
   private @Nullable Locale effectiveLocale;
   private final @Nullable IdentifiedKey playerKey;
   private @Nullable ClientSettingsPacket clientSettingsPacket;
@@ -1626,6 +1627,20 @@ public class ConnectedPlayer implements MinecraftConnectionAssociation, Player, 
 
   public void setClientRegistryHashes(Map<String, String> clientRegistryHashes) {
     this.clientRegistryHashes = clientRegistryHashes;
+  }
+
+  /**
+   * Returns the raw {@code minecraft:mod_list} payload the client sent after login (26.4+).
+   * The client only sends it once; its is replayed to every backend we connect to.
+   *
+   * @return the payload, or {@code null} if the client didn't send one
+   */
+  byte @Nullable [] getClientModList() {
+    return clientModList;
+  }
+
+  void setClientModList(final byte @Nullable [] clientModList) {
+    this.clientModList = clientModList;
   }
 
   @Override
