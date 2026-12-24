@@ -44,6 +44,7 @@ public record PlayPacketIds(int spawnEntity, int removeEntities, int objective, 
   // list, a name followed by a method byte, and the tags of the configuration state.
   private static final PlayPacketIds V26_1 = new PlayPacketIds(0x01, 0x4D, 0x6A, 0x6D, 0x86);
   private static final PlayPacketIds V26_3 = new PlayPacketIds(0x01, 0x4E, 0x6C, 0x6F, 0x89);
+  private static final PlayPacketIds V26_4 = new PlayPacketIds(0x01, 0x4F, 0x6D, 0x70, 0x8A);
 
   /**
    * Returns the IDs for a client's protocol.
@@ -55,6 +56,7 @@ public record PlayPacketIds(int spawnEntity, int removeEntities, int objective, 
     return switch (version) {
       case MINECRAFT_26_1, MINECRAFT_26_2 -> V26_1;
       case MINECRAFT_26_3 -> V26_3;
+      case MINECRAFT_26_4, MINECRAFT_26_4_1 -> V26_4;
       default -> null;
     };
   }

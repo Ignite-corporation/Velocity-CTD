@@ -88,7 +88,8 @@ class ServerScoreboardTrackerTest {
     // The tracker only sees what reaches handleUnknown; a packet class registered on these IDs
     // would take them away from it without anything failing.
     for (ProtocolVersion version : List.of(ProtocolVersion.MINECRAFT_26_1, V26_2,
-        ProtocolVersion.MINECRAFT_26_3)) {
+        ProtocolVersion.MINECRAFT_26_3, ProtocolVersion.MINECRAFT_26_4,
+        ProtocolVersion.MINECRAFT_26_4_1)) {
       final PlayPacketIds ids = PlayPacketIds.of(version);
       final StateRegistry.PacketRegistry.ProtocolRegistry registry =
           StateRegistry.PLAY.getProtocolRegistry(ProtocolUtils.Direction.CLIENTBOUND, version);
@@ -117,6 +118,26 @@ class ServerScoreboardTrackerTest {
       removal.release();
     }
     assertEquals(Set.of("6c sidebar 1", "6f nametag 1"), removed);
+  }
+
+  @Test
+  void tracksBoth264ProtocolsByTheSameIds() {
+    // 26.4 moved both packets one more ID up, and 26.4.1 changed the protocol but none of its IDs.
+    for (ProtocolVersion version : List.of(ProtocolVersion.MINECRAFT_26_4,
+        ProtocolVersion.MINECRAFT_26_4_1)) {
+      final ServerScoreboardTracker tracker = new ServerScoreboardTracker();
+      tracker.observe(0x6C, payload("old-id", 0), version);
+      tracker.observe(0x6D, payload("sidebar", 0), version);
+      tracker.observe(0x70, payload("nametag", 0), version);
+
+      final Set<String> removed = new HashSet<>();
+      for (ByteBuf removal : tracker.drainRemovals(UnpooledByteBufAllocator.DEFAULT, version)) {
+        removed.add(Integer.toHexString(ProtocolUtils.readVarInt(removal)) + " "
+            + ProtocolUtils.readString(removal) + " " + removal.readByte());
+        removal.release();
+      }
+      assertEquals(Set.of("6d sidebar 1", "70 nametag 1"), removed, () -> "on " + version);
+    }
   }
 
   @Test
