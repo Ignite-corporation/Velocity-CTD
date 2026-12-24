@@ -299,8 +299,9 @@ public class LoginSessionHandler implements MinecraftSessionHandler {
 
   /**
    * Returns whether the client already holds exactly the registries and tags {@code target} sent
-   * the last time the proxy saw it configure. A server not seen yet since the proxy started does
-   * not count; switching there through the configuration state is what records it.
+   * the last time the proxy saw it configure a client of this version. A server not seen yet since
+   * the proxy started does not count; switching there through the configuration state is what
+   * records it.
    *
    * @param player the switching player
    * @param target the destination
@@ -308,7 +309,7 @@ public class LoginSessionHandler implements MinecraftSessionHandler {
    */
   static boolean clientHoldsRegistriesOf(ConnectedPlayer player, VelocityRegisteredServer target) {
     final String held = player.getClientRegistryFingerprint();
-    return held != null && held.equals(target.getRegistryFingerprint());
+    return held != null && held.equals(target.getRegistryFingerprint(player.getProtocolVersion()));
   }
 
   /**

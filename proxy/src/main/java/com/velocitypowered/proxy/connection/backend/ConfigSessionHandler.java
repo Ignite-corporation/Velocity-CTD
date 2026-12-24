@@ -299,7 +299,8 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
             ? handler : null;
 
     // Read before recording, to tell "this server changed" from "this proxy had never seen it".
-    final String knownFingerprint = serverConn.getServer().getRegistryFingerprint();
+    final String knownFingerprint =
+        serverConn.getServer().getRegistryFingerprint(player.getProtocolVersion());
     final String sentRegistries = rememberRegistries(serverConn.getServer(), player);
     if (configHandler == null && !sentRegistries.equals(player.getClientRegistryFingerprint())) {
       switchAgainThroughConfiguration(player);
@@ -535,14 +536,16 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
    * @return the fingerprint of what it sent
    */
   private String rememberRegistries(VelocityRegisteredServer target, ConnectedPlayer player) {
-    final String sent = registryFingerprint.finish(player.getProtocolVersion());
-    final String previous = target.getRegistryFingerprint();
+    final ProtocolVersion version = player.getProtocolVersion();
+    final String sent = registryFingerprint.finish(version);
+    final String previous = target.getRegistryFingerprint(version);
     if (!sent.equals(previous)) {
-      target.setRegistryFingerprint(sent);
-      // One line per change: backends printing the same hash share registries, so switches
-      // between them can leave the client in play.
-      LOGGER.info("{} sends registries {}{}", target.getServerInfo().getName(), sent.substring(0, 12),
-          previous == null ? "" : " (was " + previous.substring(0, 12) + ")");
+      target.setRegistryFingerprint(version, sent);
+      // One line per change: backends printing the same hash for a version share registries, so
+      // switches between them can leave a client of that version in play.
+      LOGGER.info("{} sends registries {}{} to {} clients", target.getServerInfo().getName(),
+          sent.substring(0, 12), previous == null ? "" : " (was " + previous.substring(0, 12) + ")",
+          version);
     }
     return sent;
   }

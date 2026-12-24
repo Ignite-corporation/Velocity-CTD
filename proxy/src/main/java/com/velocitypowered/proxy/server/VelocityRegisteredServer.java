@@ -29,6 +29,7 @@ import com.google.common.base.Preconditions;
 import com.google.common.collect.ImmutableList;
 import com.velocityctd.proxy.queue.VelocityQueue;
 import com.velocityctd.proxy.queue.VelocityQueueManager;
+import com.velocitypowered.api.network.ProtocolVersion;
 import com.velocitypowered.api.proxy.messages.ChannelIdentifier;
 import com.velocitypowered.api.proxy.messages.PluginMessageEncoder;
 import com.velocitypowered.api.proxy.server.PingOptions;
@@ -75,7 +76,8 @@ public class VelocityRegisteredServer implements RegisteredServer, ForwardingAud
   private final ServerInfo serverInfo;
   private final Map<UUID, ConnectedPlayer> players = new ConcurrentHashMap<>();
 
-  private volatile @Nullable String registryFingerprint;
+  /** By client version: ViaVersion rewrites the registries for a client newer than the server. */
+  private final Map<ProtocolVersion, String> registryFingerprints = new ConcurrentHashMap<>();
 
   public VelocityRegisteredServer(@Nullable VelocityServer server, ServerInfo serverInfo) {
     this.server = server;
@@ -83,17 +85,18 @@ public class VelocityRegisteredServer implements RegisteredServer, ForwardingAud
   }
 
   /**
-   * Returns the hash of the registries and tags this server sent in the last configuration phase
-   * the proxy saw, or {@code null} if it has not seen one yet.
+   * Returns the hash of the registries and tags this server sent a client of the given version in
+   * the last configuration phase the proxy saw, or {@code null} if it has not seen one yet.
    *
+   * @param version the client's protocol version
    * @return the registry fingerprint
    */
-  public @Nullable String getRegistryFingerprint() {
-    return registryFingerprint;
+  public @Nullable String getRegistryFingerprint(ProtocolVersion version) {
+    return registryFingerprints.get(version);
   }
 
-  public void setRegistryFingerprint(@Nullable String registryFingerprint) {
-    this.registryFingerprint = registryFingerprint;
+  public void setRegistryFingerprint(ProtocolVersion version, String registryFingerprint) {
+    registryFingerprints.put(version, registryFingerprint);
   }
 
   @Override
