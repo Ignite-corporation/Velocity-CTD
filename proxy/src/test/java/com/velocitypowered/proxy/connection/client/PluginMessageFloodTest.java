@@ -145,6 +145,18 @@ class PluginMessageFloodTest {
   }
 
   @Test
+  void eventStillFiresWhileTheBackendIsConnecting() {
+    ClientConfigSessionHandler config = new ClientConfigSessionHandler(server, player);
+    when(player.getConnectedServer().getConnection()).thenReturn(null);
+    when(server.getEventManager().fire(any(PluginMessageEvent.class))).thenReturn(
+        new CompletableFuture<>());
+
+    sendDuringConfiguration(config, 1);
+
+    verify(server.getEventManager()).fire(any(PluginMessageEvent.class));
+  }
+
+  @Test
   void unfinishedEventsDuringConfigurationHitTheCountCap() {
     ClientConfigSessionHandler config = new ClientConfigSessionHandler(server, player);
     when(server.getEventManager().fire(any(PluginMessageEvent.class))).thenReturn(

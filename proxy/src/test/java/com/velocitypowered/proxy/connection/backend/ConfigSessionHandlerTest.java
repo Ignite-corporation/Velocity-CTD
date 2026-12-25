@@ -22,6 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.RETURNS_DEEP_STUBS;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -29,6 +30,7 @@ import static org.mockito.Mockito.when;
 
 import com.google.common.collect.ImmutableSet;
 import com.velocitypowered.api.network.ProtocolVersion;
+import com.velocitypowered.api.proxy.ConnectionRequestBuilder;
 import com.velocitypowered.proxy.VelocityServer;
 import com.velocitypowered.proxy.connection.MinecraftConnection;
 import com.velocitypowered.proxy.connection.MinecraftSessionHandler;
@@ -36,6 +38,7 @@ import com.velocitypowered.proxy.connection.client.ClientConfigSessionHandler;
 import com.velocitypowered.proxy.connection.client.ClientPlaySessionHandler;
 import com.velocitypowered.proxy.connection.client.ConnectedPlayer;
 import com.velocitypowered.proxy.connection.registry.DimensionInfo;
+import com.velocitypowered.proxy.connection.util.ConnectionRequestResults;
 import com.velocitypowered.proxy.network.Connections;
 import com.velocitypowered.proxy.protocol.MinecraftPacket;
 import com.velocitypowered.proxy.protocol.ProtocolUtils;
@@ -45,10 +48,12 @@ import com.velocitypowered.proxy.protocol.netty.MinecraftEncoder;
 import com.velocitypowered.proxy.protocol.packet.JoinGamePacket;
 import com.velocitypowered.proxy.protocol.packet.chat.ChatAcknowledgementPacket;
 import com.velocitypowered.proxy.protocol.packet.config.FinishedUpdatePacket;
+import com.velocitypowered.proxy.protocol.packet.config.TagsUpdatePacket;
 import com.velocitypowered.proxy.tablist.InternalTabList;
 import io.netty.buffer.ByteBuf;
 import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
+import io.netty.buffer.UnpooledByteBufAllocator;
 import io.netty.channel.ChannelHandlerContext;
 import io.netty.channel.ChannelInboundHandlerAdapter;
 import io.netty.channel.ChannelOutboundHandlerAdapter;
@@ -59,6 +64,7 @@ import java.lang.reflect.Field;
 import java.lang.reflect.Method;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.atomic.AtomicInteger;
 import net.kyori.adventure.text.Component;
@@ -170,6 +176,42 @@ class ConfigSessionHandlerTest {
     verify(playerConnection, never()).write(any());
     assertEquals(1, resetChat.refCnt(), "left for the caller to release");
     resetChat.release();
+  }
+
+  @ParameterizedTest
+  @CsvSource({"MINECRAFT_26_2, true", "MINECRAFT_26_3, true", "MINECRAFT_26_4_1, true",
+      "MINECRAFT_26_4_1, false"})
+  void tagsReachPlayersKeptInPlayOnlyOnceRegistriesMatch(ProtocolVersion version, boolean matches) {
+    MinecraftConnection playerConnection = mock(MinecraftConnection.class, RETURNS_DEEP_STUBS);
+    when(playerConnection.getActiveSessionHandler()).thenReturn(mock(ClientPlaySessionHandler.class));
+    when(playerConnection.getChannel().alloc()).thenReturn(UnpooledByteBufAllocator.DEFAULT);
+    ConnectedPlayer player = mock(ConnectedPlayer.class, RETURNS_DEEP_STUBS);
+    when(player.getConnection()).thenReturn(playerConnection);
+    when(player.getProtocolVersion()).thenReturn(version);
+    when(player.getClientRegistryFingerprint()).thenReturn(
+        matches ? new RegistryFingerprint().finish(version) : "another server's");
+    VelocityServerConnection serverConn = mock(VelocityServerConnection.class, RETURNS_DEEP_STUBS);
+    when(serverConn.getPlayer()).thenReturn(player);
+    CompletableFuture<ConnectionRequestResults.Impl> result = new CompletableFuture<>();
+    ConfigSessionHandler handler =
+        new ConfigSessionHandler(mock(VelocityServer.class), serverConn, result);
+    TagsUpdatePacket tags = new TagsUpdatePacket(
+        Map.of("minecraft:block", Map.of("minecraft:mineable/pickaxe", new int[] {1, 2, 3})));
+
+    handler.handle(tags);
+    verify(playerConnection, never()).write(any());
+
+    handler.handle(FinishedUpdatePacket.INSTANCE);
+    if (!matches) {
+      verify(playerConnection, never()).write(any());
+      verify(player, never()).setClientRegistryHashes(any());
+      assertEquals(ConnectionRequestBuilder.Status.CONNECTION_CANCELLED, result.join().getStatus());
+      return;
+    }
+    ByteBuf expected = TagsInPlay.encode(tags, version, UnpooledByteBufAllocator.DEFAULT);
+    verify(playerConnection).write(expected);
+    verify(player).setClientRegistryHashes(any());
+    expected.release();
   }
 
   private static ConfigSessionHandler handlerFor(MinecraftConnection playerConnection) {

@@ -92,14 +92,32 @@ class RegistryFingerprintTest {
   void clientStaysInPlayOnlyWhenItHoldsWhatTheDestinationSends() {
     final VelocityRegisteredServer spawn = server("spawn");
     final VelocityRegisteredServer world = server("world");
-    spawn.setRegistryFingerprint(fingerprint(VANILLA_BIOMES, TAGS));
-    world.setRegistryFingerprint(fingerprint(BIOMES_WITH_DATAPACK, TAGS));
+    spawn.setRegistryFingerprint(VERSION, fingerprint(VANILLA_BIOMES, TAGS));
+    world.setRegistryFingerprint(VERSION, fingerprint(BIOMES_WITH_DATAPACK, TAGS));
 
-    final ConnectedPlayer fromLobby = player(fingerprint(VANILLA_BIOMES, TAGS));
+    final ConnectedPlayer fromLobby = player(fingerprint(VANILLA_BIOMES, TAGS), VERSION);
     assertTrue(clientHoldsRegistriesOf(fromLobby, spawn));
     assertFalse(clientHoldsRegistriesOf(fromLobby, world), "the datapack biomes must be sent");
     assertFalse(clientHoldsRegistriesOf(fromLobby, server("aquario")), "never seen: configure it");
-    assertFalse(clientHoldsRegistriesOf(player(null), spawn), "nothing recorded for the client");
+    assertFalse(clientHoldsRegistriesOf(player(null, VERSION), spawn), "nothing recorded for the client");
+  }
+
+  @Test
+  void clientsOfTwoVersionsDoNotCostEachOtherTheirPlayState() {
+    // ViaVersion rewrites what a 26.2 backend sends for a newer client, so one server has one
+    // fingerprint per version, and configuring one client says nothing about the other's.
+    final ProtocolVersion newer = ProtocolVersion.MINECRAFT_26_4_1;
+    final VelocityRegisteredServer spawn = server("spawn");
+    final String native262 = fingerprint(VANILLA_BIOMES, TAGS);
+    final String translated = fingerprint(BIOMES_WITH_DATAPACK, TAGS);
+    spawn.setRegistryFingerprint(VERSION, native262);
+    assertFalse(clientHoldsRegistriesOf(player(translated, newer), spawn),
+        "only seen configuring a 26.2 client so far");
+
+    spawn.setRegistryFingerprint(newer, translated);
+    assertTrue(clientHoldsRegistriesOf(player(native262, VERSION), spawn));
+    assertTrue(clientHoldsRegistriesOf(player(translated, newer), spawn));
+    assertFalse(clientHoldsRegistriesOf(player(native262, newer), spawn));
   }
 
   private static String fingerprint(byte[] registries, Map<String, Map<String, int[]>> tags) {
@@ -122,9 +140,10 @@ class RegistryFingerprintTest {
         new ServerInfo(name, InetSocketAddress.createUnresolved("localhost", 25565)));
   }
 
-  private static ConnectedPlayer player(String registries) {
+  private static ConnectedPlayer player(String registries, ProtocolVersion version) {
     final ConnectedPlayer player = mock(ConnectedPlayer.class);
     when(player.getClientRegistryFingerprint()).thenReturn(registries);
+    when(player.getProtocolVersion()).thenReturn(version);
     return player;
   }
 }

@@ -67,6 +67,7 @@ import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -107,9 +108,9 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   private final RegistryFingerprint registryFingerprint = new RegistryFingerprint();
 
-  // Whether this server's tags reached a client that stayed in play, and so whether it now holds
-  // everything this server sent rather than the previous server's tags.
-  private boolean tagsSentInPlay;
+  // This server's tags, held for a client that stayed in play until its registries are known to be
+  // this server's: tags are lists of registry IDs, which name other things in other registries.
+  private final List<TagsUpdatePacket> tagsForPlay = new ArrayList<>(1);
 
   /**
    * Creates the new transition handler.
@@ -158,13 +159,10 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     registryFingerprint.add(packet, player.getProtocolVersion());
     if (clientStayedInPlay()) {
       // The client never entered the configuration state these arrive in, but the play state has
-      // the same packet -- it is what a datapack reload sends -- so hand them over there instead
-      // of dropping them and leaving the client on the previous server's tags.
-      final ByteBuf inPlay = TagsInPlay.encode(packet, player.getProtocolVersion(),
-          player.getConnection().getChannel().alloc());
-      if (inPlay != null) {
-        player.getConnection().write(inPlay);
-        tagsSentInPlay = true;
+      // the same packet -- it is what a datapack reload sends -- so they are handed over there
+      // instead of dropped, once this server finishes configuring and its registries match.
+      if (TagsInPlay.canSend(player.getProtocolVersion())) {
+        tagsForPlay.add(packet);
       }
       return true;
     }
@@ -299,14 +297,20 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
             ? handler : null;
 
     // Read before recording, to tell "this server changed" from "this proxy had never seen it".
-    final String knownFingerprint = serverConn.getServer().getRegistryFingerprint();
+    final String knownFingerprint =
+        serverConn.getServer().getRegistryFingerprint(player.getProtocolVersion());
     final String sentRegistries = rememberRegistries(serverConn.getServer(), player);
     if (configHandler == null && !sentRegistries.equals(player.getClientRegistryFingerprint())) {
       switchAgainThroughConfiguration(player);
       return true;
     }
 
-    if (configHandler == null && tagsSentInPlay) {
+    if (configHandler == null && !tagsForPlay.isEmpty()) {
+      for (final TagsUpdatePacket tags : tagsForPlay) {
+        player.getConnection().write(TagsInPlay.encode(tags, player.getProtocolVersion(),
+            player.getConnection().getChannel().alloc()));
+      }
+      tagsForPlay.clear();
       // The client stayed in play and took this server's tags, so what it holds is no longer the
       // previous server's. Only the tags can have changed: the registries had to match already.
       player.setClientRegistryHashes(registryFingerprint.perRegistry());
@@ -467,7 +471,8 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
                   resultedAddress = originalAddress;
                 }
                 serverConn.getPlayer().getConnection().write(new TransferPacket(
-                        resultedAddress.getHostName(), resultedAddress.getPort()));
+                    resultedAddress.getHostString(), resultedAddress.getPort(),
+                    packet.properties()));
               }
             }, serverConn.ensureConnected().eventLoop());
     return true;
@@ -534,14 +539,16 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
    * @return the fingerprint of what it sent
    */
   private String rememberRegistries(VelocityRegisteredServer target, ConnectedPlayer player) {
-    final String sent = registryFingerprint.finish(player.getProtocolVersion());
-    final String previous = target.getRegistryFingerprint();
+    final ProtocolVersion version = player.getProtocolVersion();
+    final String sent = registryFingerprint.finish(version);
+    final String previous = target.getRegistryFingerprint(version);
     if (!sent.equals(previous)) {
-      target.setRegistryFingerprint(sent);
-      // One line per change: backends printing the same hash share registries, so switches
-      // between them can leave the client in play.
-      LOGGER.info("{} sends registries {}{}", target.getServerInfo().getName(), sent.substring(0, 12),
-          previous == null ? "" : " (was " + previous.substring(0, 12) + ")");
+      target.setRegistryFingerprint(version, sent);
+      // One line per change: backends printing the same hash for a version share registries, so
+      // switches between them can leave a client of that version in play.
+      LOGGER.info("{} sends registries {}{} to {} clients", target.getServerInfo().getName(),
+          sent.substring(0, 12), previous == null ? "" : " (was " + previous.substring(0, 12) + ")",
+          version);
     }
     return sent;
   }
