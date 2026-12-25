@@ -67,6 +67,7 @@ import io.netty.buffer.ByteBufUtil;
 import io.netty.buffer.Unpooled;
 import io.netty.channel.Channel;
 import java.net.InetSocketAddress;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CompletableFuture;
@@ -107,9 +108,9 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
 
   private final RegistryFingerprint registryFingerprint = new RegistryFingerprint();
 
-  // Whether this server's tags reached a client that stayed in play, and so whether it now holds
-  // everything this server sent rather than the previous server's tags.
-  private boolean tagsSentInPlay;
+  // This server's tags, held for a client that stayed in play until its registries are known to be
+  // this server's: tags are lists of registry IDs, which name other things in other registries.
+  private final List<TagsUpdatePacket> tagsForPlay = new ArrayList<>(1);
 
   /**
    * Creates the new transition handler.
@@ -158,13 +159,10 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
     registryFingerprint.add(packet, player.getProtocolVersion());
     if (clientStayedInPlay()) {
       // The client never entered the configuration state these arrive in, but the play state has
-      // the same packet -- it is what a datapack reload sends -- so hand them over there instead
-      // of dropping them and leaving the client on the previous server's tags.
-      final ByteBuf inPlay = TagsInPlay.encode(packet, player.getProtocolVersion(),
-          player.getConnection().getChannel().alloc());
-      if (inPlay != null) {
-        player.getConnection().write(inPlay);
-        tagsSentInPlay = true;
+      // the same packet -- it is what a datapack reload sends -- so they are handed over there
+      // instead of dropped, once this server finishes configuring and its registries match.
+      if (TagsInPlay.canSend(player.getProtocolVersion())) {
+        tagsForPlay.add(packet);
       }
       return true;
     }
@@ -307,7 +305,12 @@ public class ConfigSessionHandler implements MinecraftSessionHandler {
       return true;
     }
 
-    if (configHandler == null && tagsSentInPlay) {
+    if (configHandler == null && !tagsForPlay.isEmpty()) {
+      for (final TagsUpdatePacket tags : tagsForPlay) {
+        player.getConnection().write(TagsInPlay.encode(tags, player.getProtocolVersion(),
+            player.getConnection().getChannel().alloc()));
+      }
+      tagsForPlay.clear();
       // The client stayed in play and took this server's tags, so what it holds is no longer the
       // previous server's. Only the tags can have changed: the registries had to match already.
       player.setClientRegistryHashes(registryFingerprint.perRegistry());
